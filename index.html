@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Step Cheer Challenge</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<style>
+body { background:#111; color:white; text-align:center; font-family:sans-serif; }
+.grid {
+  display:grid; grid-template-columns:100px 100px;
+  gap:10px; justify-content:center; margin:20px;
+}
+.cell {
+  width:100px; height:100px; background:#333;
+  display:flex; align-items:center; justify-content:center;
+  font-size:24px;
+}
+.active { background:gold; color:black; }
+video { display:none; }
+</style>
+</head>
+<body>
+
+<h2>🕺 ステップ・チアチャレンジ</h2>
+<p>光った順にステップ！<br>高い音が鳴ったらクラップ！</p>
+
+<div class="grid">
+  <div class="cell" id="up">⬆️</div>
+  <div class="cell" id="right">➡️</div>
+  <div class="cell" id="left">⬅️</div>
+  <div class="cell" id="down">⬇️</div>
+</div>
+
+<button id="startBtn">スタート</button>
+<div id="log"></div>
+
+<video id="video" playsinline></video>
+
+<script>
+const cells = ["up","left","down","right"];
+let sequence = [];
+let stepIndex = 0;
+let baseHip = null;
+let lastBeat = 0;
+let clapCooldown = false;
+
+const log = document.getElementById("log");
+const audioCtx = new AudioContext();
+
+// ===== メトロノーム =====
+function playHigh(){
+  const o = audioCtx.createOscillator();
+  o.frequency.value = 1000;
+  o.connect(audioCtx.destination);
+  o.start(); o.stop(audioCtx.currentTime+0.1);
+}
+function playLow(){
+  const o = audioCtx.createOscillator();
+  o.frequency.value = 400;
+  o.connect(audioCtx.destination);
+  o.start(); o.stop(audioCtx.currentTime+0.1);
+}
+setInterval(()=>{
+  lastBeat = performance.now();
+  Math.random() < 0.4 ? playHigh() : playLow();
+},800);
+
+// ===== 拍手検出 =====
+navigator.mediaDevices.getUserMedia({audio:true}).then(stream=>{
+  const mic = audioCtx.createMediaStreamSource(stream);
+  const analyser = audioCtx.createAnalyser();
+  mic.connect(analyser);
+  const data = new Uint8Array(analyser.fftSize);
+
+  function detectClap(){
+    analyser.getByteTimeDomainData(data);
+    const vol = data.reduce((a,b)=>a+Math.abs(b-128),0);
+    if(vol > 2000 && !clapCooldown){
+      clapCooldown = true;
+      console.log("Clap!", performance.now()-lastBeat);
+      setTimeout(()=>clapCooldown=false,300);
+    }
+    requestAnimationFrame(detectClap);
+  }
+  detectClap();
+});
+
+// ===== ステップ提示 =====
+function showSequence(){
+  sequence = [];
+  stepIndex = 0;
+  for(let i=0;i<4;i++){
+    sequence.push(cells[Math.floor(Math.random()*4)]);
+  }
+  sequence.forEach((dir,i)=>{
+    setTimeout(()=>{
+      document.getElementById(dir).classList.add("active");
+      setTimeout(()=>document.getElementById(dir).classList.remove("active"),400);
+    }, i*600);
+  });
+  console.log("Sequence:",sequence);
+}
+
+// ===== MediaPipe Pose =====
+const pose = new Pose({
+  locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+});
+pose.setOptions({ modelComplexity:0, smoothLandmarks:true });
+
+pose.onResults(res=>{
+  if(!res.poseLandmarks) return;
+  const hip = res.poseLandmarks[23]; // left hip
+  if(!baseHip){ baseHip = hip; return; }
+
+  const dx = hip.x - baseHip.x;
+  const dy = hip.y - baseHip.y;
+  let move = null;
+
+  if(Math.abs(dx)>0.05 || Math.abs(dy)>0.05){
+    if(Math.abs(dx)>Math.abs(dy)){
+      move = dx>0 ? "right":"left";
+    }else{
+      move = dy>0 ? "down":"up";
+    }
+    checkStep(move);
+    baseHip = hip;
+  }
+});
+
+function checkStep(move){
+  const correct = sequence[stepIndex];
+  if(move === correct){
+    log.textContent = `OK: ${move}`;
+  }else{
+    log.textContent = `NG: ${move}`;
+  }
+  stepIndex++;
+}
+
+// ===== カメラ =====
+const camera = new Camera(document.getElementById("video"),{
+  onFrame: async()=>{ await pose.send({image:video}); },
+  width:640, height:480
+});
+
+document.getElementById("startBtn").onclick=()=>{
+  camera.start();
+  showSequence();
+};
+</script>
+
+</body>
+</html>
