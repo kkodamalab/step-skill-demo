@@ -2,152 +2,182 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<title>Step Cheer Challenge</title>
+<title>ステップ・チアチャレンジ</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+
+<!-- MediaPipe -->
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
 <style>
-body { background:#111; color:white; text-align:center; font-family:sans-serif; }
-.grid {
-  display:grid; grid-template-columns:100px 100px;
-  gap:10px; justify-content:center; margin:20px;
+body {
+  margin: 0;
+  background: #000;
+  color: #fff;
+  text-align: center;
+  font-family: sans-serif;
+}
+
+/* ===== カメラ表示 ===== */
+#cameraArea {
+  position: relative;
+  width: 100%;
+  height: 45vh;
+  overflow: hidden;
+}
+video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1); /* 鏡像 */
+}
+
+/* ===== タイトル ===== */
+h2 {
+  margin: 8px 0 4px;
+  font-size: 22px;
+}
+p {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+
+/* ===== 十字レイアウト ===== */
+.cross {
+  position: relative;
+  width: 240px;
+  height: 240px;
+  margin: 10px auto;
 }
 .cell {
-  width:100px; height:100px; background:#333;
-  display:flex; align-items:center; justify-content:center;
-  font-size:24px;
+  position: absolute;
+  width: 70px;
+  height: 70px;
+  background: #333;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  border-radius: 8px;
 }
-.active { background:gold; color:black; }
-video { display:none; }
+.active {
+  background: gold;
+  color: #000;
+}
+
+/* 十字配置 */
+#up    { top: 0;   left: 85px; }
+#down  { bottom: 0; left: 85px; }
+#left  { left: 0;   top: 85px; }
+#right { right: 0;  top: 85px; }
+
+/* ===== 操作 ===== */
+button {
+  font-size: 18px;
+  padding: 6px 20px;
+  margin: 8px;
+}
+#log {
+  font-size: 16px;
+  margin-top: 4px;
+}
 </style>
 </head>
+
 <body>
 
-<h2>🕺 ステップ・チアチャレンジ</h2>
+<h2>🚶‍♂️ ステップ・チアチャレンジ</h2>
 <p>光った順にステップ！<br>高い音が鳴ったらクラップ！</p>
 
-<div class="grid">
+<!-- カメラ -->
+<div id="cameraArea">
+  <video id="video" playsinline></video>
+</div>
+
+<!-- 十字ステップ -->
+<div class="cross">
   <div class="cell" id="up">⬆️</div>
-  <div class="cell" id="right">➡️</div>
-  <div class="cell" id="left">⬅️</div>
   <div class="cell" id="down">⬇️</div>
+  <div class="cell" id="left">⬅️</div>
+  <div class="cell" id="right">➡️</div>
 </div>
 
 <button id="startBtn">スタート</button>
-<div id="log"></div>
-
-<video id="video" playsinline></video>
+<div id="log">待機中</div>
 
 <script>
-const cells = ["up","left","down","right"];
+// ====== ステップロジック（既存） ======
+const cells = ["up","right","down","left"];
 let sequence = [];
-let stepIndex = 0;
+let index = 0;
 let baseHip = null;
-let lastBeat = 0;
-let clapCooldown = false;
 
 const log = document.getElementById("log");
-const audioCtx = new AudioContext();
 
-// ===== メトロノーム =====
-function playHigh(){
-  const o = audioCtx.createOscillator();
-  o.frequency.value = 1000;
-  o.connect(audioCtx.destination);
-  o.start(); o.stop(audioCtx.currentTime+0.1);
-}
-function playLow(){
-  const o = audioCtx.createOscillator();
-  o.frequency.value = 400;
-  o.connect(audioCtx.destination);
-  o.start(); o.stop(audioCtx.currentTime+0.1);
-}
-setInterval(()=>{
-  lastBeat = performance.now();
-  Math.random() < 0.4 ? playHigh() : playLow();
-},800);
-
-// ===== 拍手検出 =====
-navigator.mediaDevices.getUserMedia({audio:true}).then(stream=>{
-  const mic = audioCtx.createMediaStreamSource(stream);
-  const analyser = audioCtx.createAnalyser();
-  mic.connect(analyser);
-  const data = new Uint8Array(analyser.fftSize);
-
-  function detectClap(){
-    analyser.getByteTimeDomainData(data);
-    const vol = data.reduce((a,b)=>a+Math.abs(b-128),0);
-    if(vol > 2000 && !clapCooldown){
-      clapCooldown = true;
-      console.log("Clap!", performance.now()-lastBeat);
-      setTimeout(()=>clapCooldown=false,300);
-    }
-    requestAnimationFrame(detectClap);
-  }
-  detectClap();
-});
-
-// ===== ステップ提示 =====
+// ステップ順生成
 function showSequence(){
   sequence = [];
-  stepIndex = 0;
+  index = 0;
   for(let i=0;i<4;i++){
     sequence.push(cells[Math.floor(Math.random()*4)]);
   }
-  sequence.forEach((dir,i)=>{
+  sequence.forEach((d,i)=>{
     setTimeout(()=>{
-      document.getElementById(dir).classList.add("active");
-      setTimeout(()=>document.getElementById(dir).classList.remove("active"),400);
+      const el = document.getElementById(d);
+      el.classList.add("active");
+      setTimeout(()=>el.classList.remove("active"),400);
     }, i*600);
   });
-  console.log("Sequence:",sequence);
+  console.log(sequence);
 }
 
-// ===== MediaPipe Pose =====
+// ====== MediaPipe Pose ======
 const pose = new Pose({
-  locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+  locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${f}`
 });
-pose.setOptions({ modelComplexity:0, smoothLandmarks:true });
+pose.setOptions({
+  modelComplexity: 0,
+  smoothLandmarks: true
+});
 
 pose.onResults(res=>{
   if(!res.poseLandmarks) return;
-  const hip = res.poseLandmarks[23]; // left hip
+  const hip = res.poseLandmarks[23]; // 左腰
   if(!baseHip){ baseHip = hip; return; }
 
   const dx = hip.x - baseHip.x;
   const dy = hip.y - baseHip.y;
-  let move = null;
 
   if(Math.abs(dx)>0.05 || Math.abs(dy)>0.05){
-    if(Math.abs(dx)>Math.abs(dy)){
+    let move;
+    if(Math.abs(dx) > Math.abs(dy)){
       move = dx>0 ? "right":"left";
-    }else{
+    } else {
       move = dy>0 ? "down":"up";
     }
-    checkStep(move);
+
+    const correct = sequence[index];
+    log.textContent = move === correct ? `OK: ${move}` : `NG: ${move}`;
+    index++;
     baseHip = hip;
   }
 });
 
-function checkStep(move){
-  const correct = sequence[stepIndex];
-  if(move === correct){
-    log.textContent = `OK: ${move}`;
-  }else{
-    log.textContent = `NG: ${move}`;
-  }
-  stepIndex++;
-}
-
-// ===== カメラ =====
-const camera = new Camera(document.getElementById("video"),{
-  onFrame: async()=>{ await pose.send({image:video}); },
-  width:640, height:480
+// ====== カメラ起動（フロント） ======
+const camera = new Camera(
+  document.getElementById("video"),{
+    onFrame: async()=>{
+      await pose.send({image: video});
+    },
+    facingMode: "user",   // フロントカメラ
+    width: 640,
+    height: 480
 });
 
-document.getElementById("startBtn").onclick=()=>{
+document.getElementById("startBtn").onclick = ()=>{
   camera.start();
   showSequence();
+  log.textContent = "計測中";
 };
 </script>
 
