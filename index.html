@@ -10,111 +10,147 @@
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
 
 <style>
-body {
-  margin: 0;
-  background: #000;
-  color: #fff;
-  text-align: center;
-  font-family: sans-serif;
+body{
+  margin:0;
+  background:#000;
+  color:#fff;
+  font-family:sans-serif;
+  text-align:center;
 }
 
-/* ===== カメラ表示 ===== */
-#cameraArea {
-  position: relative;
-  width: 100%;
-  height: 45vh;
-  overflow: hidden;
+/* ===== 縦長カメラ表示 ===== */
+#cameraArea{
+  position:relative;
+  width:100%;
+  height:65vh;           /* スマホ縦長 */
+  overflow:hidden;
+  background:#000;
 }
-video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+video{
+  width:100%;
+  height:100%;
+  object-fit:cover;
   transform: scaleX(-1); /* 鏡像 */
 }
 
-/* ===== タイトル ===== */
-h2 {
-  margin: 8px 0 4px;
-  font-size: 22px;
+/* ===== UI ===== */
+h2{
+  margin:10px 0 6px;
+  font-size:22px;
 }
-p {
-  margin: 0 0 10px;
-  font-size: 16px;
+.controls{
+  margin:6px 0;
+}
+select, button{
+  font-size:16px;
+  padding:4px 10px;
+  margin:2px;
+}
+#status{
+  margin-top:8px;
+  font-size:18px;
 }
 
-/* ===== 十字レイアウト ===== */
-.cross {
-  position: relative;
-  width: 240px;
-  height: 240px;
-  margin: 10px auto;
+/* ===== 十字ステップ ===== */
+.cross{
+  position:relative;
+  width:240px;
+  height:240px;
+  margin:10px auto;
 }
-.cell {
-  position: absolute;
-  width: 70px;
-  height: 70px;
-  background: #333;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 28px;
-  border-radius: 8px;
+.cell{
+  position:absolute;
+  width:70px;
+  height:70px;
+  background:#333;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:28px;
+  border-radius:8px;
 }
-.active {
-  background: gold;
-  color: #000;
+.active{
+  background:gold;
+  color:#000;
 }
 
 /* 十字配置 */
-#up    { top: 0;   left: 85px; }
-#down  { bottom: 0; left: 85px; }
-#left  { left: 0;   top: 85px; }
-#right { right: 0;  top: 85px; }
-
-/* ===== 操作 ===== */
-button {
-  font-size: 18px;
-  padding: 6px 20px;
-  margin: 8px;
-}
-#log {
-  font-size: 16px;
-  margin-top: 4px;
-}
+#up    { top:0; left:85px; }
+#down  { bottom:0; left:85px; }
+#left  { left:0; top:85px; }
+#right { right:0; top:85px; }
 </style>
 </head>
 
 <body>
 
 <h2>🚶‍♂️ ステップ・チアチャレンジ</h2>
-<p>光った順にステップ！<br>高い音が鳴ったらクラップ！</p>
+<p>光った順にステップ！</p>
+
+<div class="controls">
+  テンポ：
+  <select id="bpm">
+    <option value="60">60</option>
+    <option value="80" selected>80</option>
+    <option value="100">100</option>
+  </select> BPM
+</div>
 
 <!-- カメラ -->
 <div id="cameraArea">
   <video id="video" playsinline></video>
 </div>
 
-<!-- 十字ステップ -->
+<!-- 十字ステップUI -->
 <div class="cross">
   <div class="cell" id="up">⬆️</div>
-  <div class="cell" id="down">⬇️</div>
-  <div class="cell" id="left">⬅️</div>
   <div class="cell" id="right">➡️</div>
+  <div class="cell" id="left">⬅️</div>
+  <div class="cell" id="down">⬇️</div>
 </div>
 
 <button id="startBtn">スタート</button>
-<div id="log">待機中</div>
+<div id="status">待機中</div>
 
 <script>
-// ====== ステップロジック（既存） ======
+/* =====================
+   状態
+===================== */
 const cells = ["up","right","down","left"];
 let sequence = [];
 let index = 0;
 let baseHip = null;
 
-const log = document.getElementById("log");
+let audioCtx;
+let metroTimer = null;
+let lastBeatTime = 0;
 
-// ステップ順生成
+const status = document.getElementById("status");
+
+/* =====================
+   メトロノーム
+===================== */
+function playBeep(){
+  const o = audioCtx.createOscillator();
+  o.frequency.value = 700;
+  o.connect(audioCtx.destination);
+  o.start();
+  o.stop(audioCtx.currentTime + 0.05);
+}
+
+function startMetronome(bpm){
+  const interval = 60000 / bpm;
+  if(metroTimer) clearInterval(metroTimer);
+
+  metroTimer = setInterval(()=>{
+    lastBeatTime = performance.now();
+    playBeep();
+  }, interval);
+}
+
+/* =====================
+   ステップ順提示
+===================== */
 function showSequence(){
   sequence = [];
   index = 0;
@@ -128,16 +164,17 @@ function showSequence(){
       setTimeout(()=>el.classList.remove("active"),400);
     }, i*600);
   });
-  console.log(sequence);
 }
 
-// ====== MediaPipe Pose ======
+/* =====================
+   MediaPipe Pose
+===================== */
 const pose = new Pose({
   locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${f}`
 });
 pose.setOptions({
-  modelComplexity: 0,
-  smoothLandmarks: true
+  modelComplexity:0,
+  smoothLandmarks:true
 });
 
 pose.onResults(res=>{
@@ -152,32 +189,49 @@ pose.onResults(res=>{
     let move;
     if(Math.abs(dx) > Math.abs(dy)){
       move = dx>0 ? "right":"left";
-    } else {
+    }else{
       move = dy>0 ? "down":"up";
     }
 
     const correct = sequence[index];
-    log.textContent = move === correct ? `OK: ${move}` : `NG: ${move}`;
+    const err = Math.round(performance.now() - lastBeatTime);
+
+    status.textContent =
+      move === correct
+        ? `🟢 OK (${err} ms)`
+        : `🔴 NG (${err} ms)`;
+
     index++;
     baseHip = hip;
   }
 });
 
-// ====== カメラ起動（フロント） ======
+/* =====================
+   カメラ（縦長・鏡像）
+===================== */
 const camera = new Camera(
   document.getElementById("video"),{
     onFrame: async()=>{
       await pose.send({image: video});
     },
-    facingMode: "user",   // フロントカメラ
+    facingMode: "user",
     width: 640,
     height: 480
 });
 
+/* =====================
+   スタート
+===================== */
 document.getElementById("startBtn").onclick = ()=>{
+  audioCtx = new AudioContext();
+
+  const bpm = Number(document.getElementById("bpm").value);
+  startMetronome(bpm);
+
   camera.start();
   showSequence();
-  log.textContent = "計測中";
+
+  status.textContent = `計測中（${bpm} BPM）`;
 };
 </script>
 
